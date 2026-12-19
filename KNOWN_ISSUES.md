@@ -9,7 +9,7 @@ Small list of deliberately-deferred polish items. If you hit one of these, it's 
 Since the issue-#23 fix, Blackbird injects shell integration (OSC 133 prompt
 marks + the ssh terminfo wrapper) automatically for **zsh** (`ZDOTDIR`
 redirect) and **fish** (`XDG_DATA_DIRS` vendor conf.d) — no rc-file edits,
-opt-out in Settings. Three deliberate gaps:
+opt-out in Settings. Deliberate gaps and caveats:
 
 **bash is manual.** A login bash (`-il`, what Blackbird spawns) ignores
 `--rcfile`, and kitty's `--posix`+`ENV` bootstrap workaround is the most
@@ -193,7 +193,7 @@ inside `NSApplication.sendEvent` — and *is* fixed (`ContextMenuKeyInterceptor`
 
 ## Replies inside a DEC 2026 synchronized update can leave out of query order
 
-A program that sends queries between `CSI ? 2026 h` and `CSI ? 2026 l` can read the replies in a different order than it asked. A colour query (OSC 4/10/11/12) followed by DA1 or CPR gets the DA1 / CPR reply first, and XTVERSION / DECRQSS / XTGETTCAP replies overtake the reply to any earlier query in the block. Outside a synchronized update the core keeps query order (it drains colour replies after every ESC-delimited segment, and an unterminated OSC is ended by the ESC that follows it), so the colour-query-then-DA1 sentinel works there. Inside one a sentinel client sees the DA1 reply first and concludes colour queries are unsupported, and the late colour reply is then typed into the shell as `ESC ] 11 ; rgb:...` text.
+A program that sends queries between `CSI ? 2026 h` and `CSI ? 2026 l` can read the replies in a different order than it asked. A colour query (OSC 4/10/11/12) followed by DA1 or CPR gets the DA1 / CPR reply first, and XTVERSION / DECRQSS / XTGETTCAP replies overtake the reply to any earlier query in the block. Outside a synchronized update the core keeps query order (it cuts the input before every ESC that can start a query or end a string and drains colour replies after each piece, and an unterminated OSC is ended by the ESC that follows it), so the colour-query-then-DA1 sentinel works there. Inside one a sentinel client sees the DA1 reply first and concludes colour queries are unsupported, and the late colour reply is then typed into the shell as `ESC ] 11 ; rgb:...` text.
 
 Why: the vendored `vte::Processor` buffers every byte of a synchronized update and replays the whole buffer in one `parser.advance` call when the ESU arrives (or the 150 ms timeout or the 2 MiB buffer limit forces it). The alacritty-driven replies (DA1, CPR, DSR, DECRQM, kitty `CSI ? u`) fire inline during that call, while colour replies must wait for it to return (they need the palette, which is unreadable under alacritty's `&mut Term` borrow) and are drained after all of them. The side parser answers XTVERSION / DECRQSS / XTGETTCAP the moment their bytes arrive, because it must see raw bytes at arrival so OSC 7 / OSC 133 are neither delayed nor double-fired by the replay. Fixing it means replaying the buffer segment by segment inside the vendored crate and holding the side parser's replies until the same moment. Deferred: BSU / ESU exists to bracket repaint output, not queries, so a query inside one is unusual.
 
@@ -274,7 +274,7 @@ multi-row anchor reconstruction if anyone hits it.
 
 ## `file://` URLs are intentionally not clickable
 
-The scrollback URL detector matches `http(s)://` and `ftp://` only. `mailto:` is clickable too (detected from bare email-shaped strings and from OSC 8 hyperlinks). `file://` is deliberately excluded — we don't want to give a terminal-pasted string the ability to open a local path just by being clickable.
+Only `http`, `https` and `mailto` are clickable (`mailto:` from bare email-shaped strings and OSC 8 hyperlinks). The scrollback URL detector also matches `ftp://`, but the allowlist rejects it, so it never underlines or opens. `file://` is deliberately excluded — we don't want to give a terminal-pasted string the ability to open a local path just by being clickable.
 
 If you actually want to open a local path, drag the file into the terminal or use `open path/to/file` in the shell.
 
@@ -284,7 +284,7 @@ The gate itself (`PTY.classifyForegroundNamespace()`, fail-closed `.local` / `.r
 
 Limitation kept: a remote shell running inside a multiplexer (tmux/screen) on the local host evades the gate, because the multiplexer's server detaches from the original PTY and `proc_listpids` from the terminal can't see across the boundary. Multiplexers also don't generally proxy OSC 7 across, so the practical exposure is low.
 
-Limitation kept (audit fix-#23, 2026-05-11 — accepted as designed): a renamed / aliased / statically-linked ssh-clone whose basename isn't in `remoteShellBinaryBasenames` (e.g. a user-installed `mysshwrapper` that IS the ssh transport with no descendant `ssh` process) classifies as `.local`, so OSC 7 cwd inheritance trusts the remote path. The audit-recommended mitigation (gate on a fixed list of "known-safe local-shell paths" like `/bin`, `/usr/bin`, `/opt/homebrew/bin`, `~/.local/bin`) would over-fire on legitimate custom installs (MacPorts at `/opt/local/bin/*`, cargo at `~/.cargo/bin/nushell`, user-built shells), trading a real UX cost for a niche security fix. The project's chosen posture (per the comment block at PTY.swift:1013-1019 — "Conservative set… False negatives are the security risk we're guarding against, so when in doubt, add to the set") is to expand `remoteShellBinaryBasenames` when a new canonical wrapper appears, rather than introduce path-based heuristics. v1.0 hardening: revisit if mysshwrapper-shaped tooling becomes common in the field.
+Limitation kept (audit fix-#23, 2026-05-11 — accepted as designed): a renamed / aliased / statically-linked ssh-clone whose basename isn't in `remoteShellBinaryBasenames` (e.g. a user-installed `mysshwrapper` that IS the ssh transport with no descendant `ssh` process) classifies as `.local`, so OSC 7 cwd inheritance trusts the remote path. The audit-recommended mitigation (gate on a fixed list of "known-safe local-shell paths" like `/bin`, `/usr/bin`, `/opt/homebrew/bin`, `~/.local/bin`) would over-fire on legitimate custom installs (MacPorts at `/opt/local/bin/*`, cargo at `~/.cargo/bin/nushell`, user-built shells), trading a real UX cost for a niche security fix. The project's chosen posture (per the comment on `remoteShellBinaryBasenames` in `ForegroundProcessProbe.swift` — "A false negative (an unlisted wrapper fronting a remote shell) is the security risk: when in doubt, add") is to expand `remoteShellBinaryBasenames` when a new canonical wrapper appears, rather than introduce path-based heuristics. v1.0 hardening: revisit if mysshwrapper-shaped tooling becomes common in the field.
 
 Limitation kept (pty-3b): while a remote-shell binary (`ssh -N … &`, `kubectl port-forward … &`, `docker logs -f … &`) is anywhere under the foreground process group's leader OR under the shell — so a background job still counts when `vim`/`make` holds the terminal — the gate drops every OSC 7. The tty does not say which process wrote it, and background jobs can write (`tostop` is off by default), so trusting them would let a backgrounded `ssh host` steer where ⌘T opens. ⌘T itself stays correct: a dropped report sets `TerminalSession.lastKnownCwdIsStale`, and `CwdResolver` then reads the shell's live cwd from the kernel. The title-bar proxy icon still follows `lastKnownCwd`, so it stays on the last directory the shell reported before the job appeared. Residual: the walk follows parent links, so a job that is nobody's descendant any more (reparented to launchd: `ssh -f`, `(ssh -N host &)`, `nohup sh -c 'ssh … &'`) is outside it; if such a job keeps the tty as stdout it can still write an OSC 7 that is trusted while the shell is otherwise idle. Closing that needs a tty-wide process scan (and `ssh -f` detaches from the controlling terminal, so even that is partial).
 
@@ -300,7 +300,7 @@ Full triage ledger in `docs/superpowers/reviews/v0.1.9-sweep/triage.md` (gitigno
 
 ## v0.2 cycle additions (2026-04-30)
 
-The v0.2 design (`docs/superpowers/specs/2026-04-30-blackbird-v0.2-design.md`) closed F-S5-021 / F-S7-001 and shipped the Diagnostics tab (all in CHANGELOG.md under 0.2.0); one surface it added still warrants an entry:
+The v0.2 design (`docs/superpowers/specs/2026-04-30-blackbird-v0.2-design.md`, gitignored, local-only) closed F-S5-021 / F-S7-001 and shipped the Diagnostics tab (all in CHANGELOG.md under 0.2.0); one surface it added still warrants an entry:
 
 - **End-to-end input→draw latency gate — split between PR-CI plumbing pin and nightly real-window measurement (P4.6, 2026-05-09)**. The PR-CI `latency-gate` job (renamed from "Latency gate — p50/p99 regression check" to "Latency probe plumbing format pin") is explicitly plumbing-only: it runs `LatencyHarnessTests`, which calls `markKeystroke()` and `markPresented()` back-to-back so deltas are ~0 µs and the LATENCY_P50_MS=6.0 / LATENCY_P99_MS=20.0 thresholds are unreachable by construction. That job exists to pin the probe's log-line FORMAT and the bench-script regex against drift — nothing more. The honest end-to-end measurement now lives in `Tests/BlackbirdTests/RealLatencyProbeWindowedTests.swift`, gated behind `BB_RUN_LATENCY_PROBE=1` (set only by `nightly-soak.yml` via `TEST_RUNNER_BB_RUN_LATENCY_PROBE=1`). That nightly test creates a real `NSWindow` + `MTKView`, drives synthesized `NSEvent.keyDown` events through `NSApp.sendEvent`, pumps the runloop until frames present, and asserts `max > 0.5 ms` (real frame latency, not the back-to-back ~0 µs the synthetic harness measures). The test pre-flights `MetalRenderer.didFrameSkipLastRender` after the first draw — if the xctest host's windowing stack can't acquire a `CAMetalLayer` drawable (a known limitation of GHA's hosted-macOS virtual display — seen on macos-14 and still on macos-26 — and also of `xcodebuild test` on dev machines without an attached display), the test throws `XCTSkip` with a clear "windowed Metal probe cannot acquire drawable" reason. The nightly sentinel grep accepts EITHER `passed` (real measurement landed) OR `skipped` (host can't acquire drawable) but FAILS LOUDLY if the test never ran — that's the silent-green failure mode where `TEST_RUNNER_BB_RUN_LATENCY_PROBE` propagation breaks. Real-latency CI signal therefore depends on adding a self-hosted runner with an attached display (deferred); until then, the test ensures the path EXISTS and runs locally on a dev machine, while CI gets the format-pin. **Manual measurement remains available via `scripts/run-with-probe.sh`** for local pre-release verification: launches a signed Debug Blackbird with `BB_LATENCY_PROBE=1`, streams the unified-log `latency` category. Type continuously for ~60s to fill the 500-sample ring; the resulting `latency n=500 p50=… p99=… p999=… max=…` line is the authoritative measurement. Connor runs this locally before tagging each release; a regression vs. the 6 ms p50 / 20 ms p99 baseline blocks the cut. p999 + max thresholds are not yet gated — pending a few baseline runs of real-world data from both the nightly windowed test and manual sessions.
 
@@ -322,9 +322,8 @@ they don't fall off the radar.
   posture, opt-in affordance, retention) is its own track.
 - **R3 #5 — `BatchCloseToken`.** The window-close batching path uses
   ad-hoc Bool flags; a typed token (struct with explicit lifecycle) would
-  make the batch boundary discoverable and testable. Quick refactor but
-  needs MainWindowController seams that don't exist yet (see F-S6
-  deferrals re `makeForTesting(stubSession:)`).
+  make the batch boundary discoverable and testable. Quick refactor;
+  the `makeForTesting(stubSession:)` seam it needed now exists.
 - **R3 #7 — titleObserver KVO precondition.** The
   `NSWindow.title` KVO observer relies on the observer being installed
   before the first `setTitle:` fires; a precondition tripwire on observer
@@ -397,7 +396,8 @@ honest.
   at 9 (small minimum) while sharing one window frame: resizing the group
   with B selected is constrained only by B's minimum, so selecting A can
   present it below the floor its own apply just installed. Grid math is
-  safe (`propagateResize` guards cols/rows > 0 and UInt16-clamps); only
+  safe (`grid(forPixelSize:)` floors cols/rows at 1 and
+  `propagateResize` UInt16-clamps); only
   the readability guarantee is voided for large-override tabs in
   mixed-size groups. Fix would compute a group-max minimum on selection;
   deferred until someone actually hits it.
@@ -454,7 +454,7 @@ the reason each was left:
 
 The core stamps each OSC 133;A mark with the cursor row and lines-scrolled
 counter as they stand when the mark is parsed (`BBEvent.cursor_row` /
-`lines_scrolled`), so ⌘↑/⌘↓ stay exact for bursts of prompts. Two residuals:
+`lines_scrolled`), so ⌘⇧↑ / ⌘⇧↓ stay exact for bursts of prompts. Two residuals:
 
 - **Several prompts inside ONE DEC 2026 synchronized update share a
   position.** While an update is open the grid only buffers, so the core

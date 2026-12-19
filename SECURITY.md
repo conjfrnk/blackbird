@@ -28,9 +28,10 @@ Blackbird is a macOS-only terminal emulator. Its attack surface is:
 ### Input sanitization on paste
 
 Every paste runs through `normalizePasteLineEndings` →
-`sanitizePasteControls` → `stripBidiOverrides` →
-`sanitizeBracketedPaste` (when the foreground app has enabled
-bracketed paste) → `convertLFToCR` before reaching the PTY. The
+`sanitizePasteControls` → `stripBidiOverrides`, then either
+`sanitizeBracketedPaste` inside `ESC[200~ … ESC[201~` (when the
+foreground app has enabled bracketed paste) or `convertLFToCR` (when
+it has not) before reaching the PTY. The
 scrub functions live in `Sources/Blackbird/Terminal/PasteSanitizer.swift`
 and are driven from `TerminalView+Paste.swift`. Tests in
 `Tests/BlackbirdTests/TerminalViewTests.swift` (`test_sanitize*`,
@@ -43,14 +44,16 @@ and are driven from `TerminalView+Paste.swift`. Tests in
   the ESC-free CSI / OSC / DCS alternates that xterm's
   `allowC1Printable=off` default disables.
 - Bidi formatting controls (U+061C, U+180E, U+200E/F, U+202A–E,
-  U+2066–9) and related invisible characters (soft hyphen, zero-width
-  set) → removed. Blocks Trojan Source (CVE-2021-42574) class.
-  Variation selectors (U+FE0F etc.) are deliberately kept — stripping
-  them corrupted every emoji paste.
-- Optional: the `bb.confirmMultiLinePaste` preference (default off,
-  `defaults write` only — no Settings toggle) prompts before a paste
-  containing a newline reaches a shell that has *not* requested
-  bracketed paste — the one case where an embedded newline executes.
+  U+2066–9) and related invisible characters (soft hyphen, ZWSP, word
+  joiner, BOM, line / paragraph separators, the tag block) → removed.
+  Blocks Trojan Source (CVE-2021-42574) class. Variation selectors
+  (U+FE0F etc.) and ZWNJ / ZWJ (U+200C/D) are deliberately kept — they
+  are content in emoji, Persian and Indic text and cannot reorder it.
+- Optional: Settings → Behavior → Security → "Confirm multi-line pastes
+  at a shell prompt" (`bb.confirmMultiLinePaste`, default off) prompts
+  before a paste containing a newline reaches a shell that has *not*
+  requested bracketed paste — the one case where an embedded newline
+  executes.
 - `ESC [ 201 ~` bracketed-paste terminator → removed. Blocks nested
   paste-injection where pasted content would close the paste frame
   and let subsequent bytes execute as shell input.
@@ -65,11 +68,12 @@ inbound paste — symmetric.
 
 OSC 52 (remote shell writes to your clipboard) is opt-in. The Rust
 core starts at `osc52: Osc52::Disabled` (`bb_term_new`) and only
-Settings → Security → "Allow programs to write the clipboard (OSC 52)"
-flips it to `OnlyCopy` through `bb_term_set_osc52_write_enabled`
-(v0.8.1). Reads (`OSC 52 ; c ; ?`) are never answered in either state
-— `OnlyPaste` / `CopyPaste` are not reachable. When on, an accepted
-write reaches `TerminalSession`'s `.osc52Clipboard` handler, which
+Settings → Behavior → Security → "Allow programs to write the
+clipboard (OSC 52)" flips it to `OnlyCopy` through
+`bb_term_set_osc52_write_enabled` (v0.8.1). Reads (`OSC 52 ; c ; ?`)
+are never answered in either state — `OnlyPaste` / `CopyPaste` are
+not reachable. When on, an accepted write reaches
+`TerminalSession`'s `.osc52Clipboard` handler, which
 caps the payload at 1 MiB and runs the same control/bidi scrub chain
 as paste before `NSPasteboard.setString`; the handler also re-checks
 the preference at dispatch time so a toggle mid-stream can't race a
@@ -114,17 +118,20 @@ These would echo shell-controlled bytes (a title the shell itself set
 via OSC 1/2) back to the PTY. Pinned via tests in
 `core/tests/terminal_replies.rs`.
 
-OSC 10 / 11 / 12 `?` colour queries (foreground / background / cursor)
-**are answered by default since v0.6.0** (issue #24). Modern TUIs —
+OSC 4 / 10 / 11 / 12 `?` colour queries (indexed palette / foreground
+/ background / cursor) **are answered by default since v0.6.0**
+(issue #24). Modern TUIs —
 Codex CLI, Neovim, delta, fzf, tmux — probe OSC 10/11 at startup for
 light/dark detection, and a silent drop degrades them to a colourless
 fallback after a reply-timeout stall. iTerm2, kitty, Alacritty, WezTerm
 and Ghostty all reply by default. What makes this acceptable:
 
-- **What is answered.** Only the three palette slots, formatted from
-  Blackbird's *own* palette table. No shell-controlled bytes are ever
-  echoed — the reply carries colour values Blackbird chose, not
-  anything the remote wrote.
+- **What is answered.** OSC 4 (indexed palette), 10, 11 and 12. The
+  reply is the slot's current colour — the theme's, or the value a
+  program set earlier with the same OSC — in the fixed form
+  `rgb:hhhh/hhhh/hhhh`. A program can therefore read back a colour it
+  set (24 bits per reply), but the reply can only ever contain hex
+  digits in that shape; no free-form remote bytes are echoed.
 - **Rate cap.** Replies are capped at 32 per second per terminal
   (`COLOR_QUERY_REPLY_PER_SECOND`, `core/src/rate_limit.rs`) and the
   pending-query queue holds at most 256 entries between drains
@@ -132,11 +139,11 @@ and Ghostty all reply by default. What makes this acceptable:
   `printf '\e]11;?\a'` loop cannot use Blackbird as a PTY-write
   amplifier. Excess queries are dropped, with a one-shot log per
   episode.
-- **Opt-out.** Settings › Security › "Reply to color queries
-  (OSC 10/11/12)" (`bb.colorQueryEnabled`). Off is the hardening
-  position for shells whose escape handling you do not trust (the
-  zsh-vi-mode command-round-trip class on older shells); some TUIs then
-  fall back to degraded colours.
+- **Opt-out.** Settings › Behavior › Security › "Reply to color
+  queries (OSC 10/11/12)" (`bb.colorQueryEnabled`). Off is the
+  hardening position for shells whose escape handling you do not trust
+  (the zsh-vi-mode command-round-trip class on older shells); some TUIs
+  then fall back to degraded colours.
 - **Fail-closed core.** The Rust core initialises
   `color_query_enabled: false` at `bb_term_new`; the app flips it on
   through `bb_term_set_color_query_enabled` from the preference at
@@ -145,9 +152,11 @@ and Ghostty all reply by default. What makes this acceptable:
   `terminal_replies.rs::osc_10_11_color_queries_are_silent` pins that
   default.
 
-Other reply-producing queries (DSR, CPR, DA1/DA2, DECRQSS, XTGETTCAP)
-share a separate 32-per-second PTY-write cap
-(`PTY_WRITE_REPLY_PER_SECOND`), also pinned in `terminal_replies.rs`.
+Every reply written to the PTY (DSR, CPR, DA1/DA2, DECRQSS, XTGETTCAP,
+XTVERSION, and colour replies after their own gate) passes one token
+bucket: a burst of 128, refilled at 32 per second
+(`PTY_WRITE_REPLY_BURST`, `PTY_WRITE_REPLY_PER_SECOND`), also pinned
+in `terminal_replies.rs`.
 DECRQSS never echoes attacker-controlled selector bytes.
 
 ### OSC 7 working-directory reports
@@ -161,19 +170,21 @@ On the Swift side (`CwdTracker`) the path is only trusted when the
 report classifies as local; reports from an SSH / remote namespace are
 dropped fail-closed (see `KNOWN_ISSUES.md` § "OSC 7 trust over SSH").
 The stored cwd is consumed only by new-tab cwd inheritance
-(`CwdResolver`) and the window / tab title.
+(`CwdResolver`) and the title-bar proxy icon
+(`NSWindow.representedURL`).
 
 ### Shell integration injection
 
 Since v0.6.0 automatic shell integration is **on by default**
-(`bb.automaticShellIntegration`, Settings › Terminal). It never edits
+(`bb.automaticShellIntegration`, Settings › Behavior). It never edits
 user rc files: zsh gets `ZDOTDIR` pointed at a Blackbird-owned
 bootstrap `.zshenv` under `~/.local/share/blackbird/shell` that
 restores the original `ZDOTDIR`, chains the user's own `.zshenv`, and
 defers loading the OSC 133 prompt marks plus the ssh terminfo wrapper;
 fish gets a `fish/vendor_conf.d/blackbird.fish` on `XDG_DATA_DIRS`.
 bash is deliberately not injected (login bash ignores `--rcfile`) —
-bash users source the bundled `Resources/shell/osc133.bash` manually.
+bash users source `Blackbird.app/Contents/Resources/osc133.bash` (and
+`ssh.bash`) manually.
 The bootstrap tree is materialised from the bundle once per process
 and re-created at spawn if it has gone missing; if that fails the
 shell spawns with no injection at all. Turning the toggle off affects
@@ -212,19 +223,25 @@ the next spawned shell, never live ones. Implemented in
   the session (Rust, `core/src/snapshot.rs`); over the ceiling new
   links degrade to plain text rather than evicting.
 - OSC 7 URL capped at 4 KiB and 32 ingests/s; OSC title events 32/s;
-  bell 16/s; prompt marks 240/s; PTY-write replies and colour-query
-  replies 32/s each (`core/src/rate_limit.rs`). Over-cap events are
-  dropped, not queued; logging is latched so the logger cannot itself
-  become the amplifier.
+  bell 16/s; prompt marks 240/s; PTY-write replies 128 burst then
+  32/s; colour-query replies 32/s; notifications 4/s; OSC 52 writes
+  32/s (`core/src/rate_limit.rs`). Over-cap events are dropped, except
+  titles and OSC 52 writes, where only the latest is kept and
+  delivered once the cap allows; logging is latched so the logger
+  cannot itself become the amplifier.
+- Window titles capped at 4 KiB; zero-width scalars at 32 per cell;
+  live OSC 8 hyperlink data at 32 MiB per terminal (`id=` cut to
+  256 bytes) (Rust, `vendor/alacritty_terminal`).
 - Scrollback capped at 200 000 lines (Rust, `SCROLLBACK_MAX` in
   `bb_term_new`) — 2× the Blackbird default of 100 000 (Swift,
   `BBTerm.init`). Paired with the 1000-col grid ceiling, this bounds
   per-terminal worst-case allocation to a finite envelope rather than
   growing unboundedly with PTY writes.
 - OSC 52 payload capped at 1 MiB (Swift,
-  `TerminalSession.osc52MaxBytes`) — currently unreachable; OSC 52 is
-  pinned `Disabled` in the Rust core. See "Output sanitization on
-  copy / OSC 52" above for the layered defence.
+  `TerminalSession.osc52MaxBytes`) and write events at 32/s, coalesced
+  to the latest (`OSC52_EVENT_PER_SECOND`); reachable only when the
+  Settings toggle is on — the core starts `Disabled`. See "Output
+  sanitization on copy / OSC 52" above for the layered defence.
 - Copy-to-clipboard capped at 16 MiB.
 - Find results capped at 10 000 matches.
 - CGFloat coordinates `isFinite`-checked before any `Int(Double)`
@@ -246,7 +263,8 @@ the next spawned shell, never live ones. Implemented in
   released on resign. Prevents peer processes (keyloggers,
   TextExpander) from seeing keystrokes while a shell prompt is
   focused.
-- Sparkle 2.9.6 (≥ 2.6.4 signed-feed-bypass fix). The appcast at
+- Sparkle 2.10.1 (past the 2.6.4 signed-feed-bypass fix and the
+  2.9.5 / 2.9.6 installer hardening). The appcast at
   `https://blackbird-terminal.com/appcast.xml` is live and EdDSA-signed
   (`SUPublicEDKey` in `project.yml`; the private key never leaves the
   maintainer's machine — `scripts/publish-update.sh` is local-only).
@@ -274,7 +292,7 @@ legitimate repaint.
   scripts / GitHub Actions
 - No `*.entitlements` files in `Sources/`
 - `release.sh` targets Developer ID + runs notarytool
-- Sparkle ≥ 2.6.4 pinned in `Package.resolved`
+- Sparkle ≥ 2.9.6 resolved in `Package.resolved`
 - App Sandbox entitlement absent
 - `SUFeedURL` ⇔ `SUPublicEDKey` consistency
 - `SUEnableInstallerLauncherService` off (stays off by policy — the
@@ -301,4 +319,4 @@ user running an older build.
 
 ---
 
-Last reviewed 2026-09-09 against v0.8.0.
+Last reviewed 2026-12-19 against v1.0.0.
