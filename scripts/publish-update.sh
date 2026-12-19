@@ -65,8 +65,10 @@ fi
 # Verify the asset is actually listed before proceeding. Audit
 # scripts-release F4.
 EXPECTED_DMG="Blackbird-${VERSION}.dmg"
-if ! gh release view "$TAG" --json assets --jq '.assets[].name' | \
-     grep -Fxq "$EXPECTED_DMG"; then
+# Captured first, not piped: under pipefail `gh ... | grep -q` can report
+# failure on a match, because grep -q exits early and gh dies of SIGPIPE.
+RELEASE_ASSETS="$(gh release view "$TAG" --json assets --jq '.assets[].name' || true)"
+if ! grep -Fxq "$EXPECTED_DMG" <<<"$RELEASE_ASSETS"; then
     echo "!! Release $TAG exists but $EXPECTED_DMG isn't attached yet." >&2
     echo "   CI may still be uploading; retry in a minute." >&2
     exit 1
