@@ -8,8 +8,14 @@ distributed under the [MIT license](https://opensource.org/license/MIT).
 ## [Unreleased]
 
 ### Fixed
-- **perf:** Parser throughput lost in 0.9.4 is back: plain text and coloured logs parse about 12% faster than 0.9.4 and binary output about 33% faster.
+- **perf:** Most of the parser throughput lost in 0.9.4 is back: coloured logs parse about 13% faster than 0.9.4, plain text about 8% and binary output about 30%.
 - **prompts:** A prompt mark inside a synchronized update keeps its row when the update's end marker is split across two reads.
+- **vt:** `CSI b` (repeat) after a C1 control character no longer depends on where a read boundary fell.
+- **release:** `publish-update.sh` can no longer report the release DMG as missing when it is attached (a `grep -q` under `pipefail`).
+
+### Changed
+- Dependencies: Sparkle 2.10.0 → 2.10.1; unicode-width 0.2.3; rustix 1.1.6 (RUSTSEC-2026-0486) and serde_json 1.0.157 (three RUSTSEC advisories; build-time only).
+- Docs: SECURITY.md, README, KNOWN_ISSUES and the compatibility matrix corrected against the code (29 statements).
 
 ## [0.9.4] - 2026-11-03
 
