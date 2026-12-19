@@ -716,7 +716,7 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
             // If the entire buffer is valid, use the first character and continue parsing.
             Ok(parsed) => {
                 let c = unsafe { parsed.chars().next().unwrap_unchecked() };
-                performer.print(c);
+                Self::partial_dispatch(performer, c);
 
                 self.partial_utf8_len = 0;
                 c.len_utf8() - old_bytes
@@ -732,7 +732,7 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
                         parsed.chars().next().unwrap_unchecked()
                     };
 
-                    performer.print(c);
+                    Self::partial_dispatch(performer, c);
 
                     self.partial_utf8_len = 0;
                     // [Blackbird vendored patch] Consume only the FIRST
@@ -765,6 +765,16 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
                 }
             },
         }
+    }
+
+    /// [Blackbird vendored patch] Dispatch a character completed from a partial UTF-8
+    /// sequence the way `ground_dispatch` would have. Upstream printed it unconditionally, so
+    /// a C1 control (U+0080..=U+009F, two bytes in UTF-8) cut by a read boundary was printed
+    /// instead of executed and became the "preceding character" that `CSI b` repeats: the
+    /// same bytes gave a different screen depending on where the read fell. Upstream vte bug.
+    #[inline]
+    fn partial_dispatch<P: Perform>(performer: &mut P, c: char) {
+        Self::ground_dispatch(performer, c.encode_utf8(&mut [0; 4]));
     }
 
     /// Handle ground dispatch of print/execute for all characters in a string.

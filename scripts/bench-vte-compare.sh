@@ -256,7 +256,7 @@ run_iterm() {
     # running copy and the ZDOTDIR hook below never fires (the 2026-06-09
     # run lost this leg to a silent 900s timeout). Detect and ask.
     local waited=0
-    while ps -Axo comm | grep -q '/iTerm.app/Contents/MacOS/iTerm2$'; do
+    while grep -q '/iTerm.app/Contents/MacOS/iTerm2$' <<<"$(ps -Axo comm)"; do
         if [[ $waited -eq 0 ]]; then
             echo "  -> iTerm2 is already running; quit it (Cmd-Q) so the bench can launch a clean instance. Waiting up to 120s..."
         fi

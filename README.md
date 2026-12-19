@@ -24,13 +24,13 @@ Not interested in: cross-platform, splits, session restore, profiles, plugins, s
 - **Find.** ⌘F regex search across scrollback; ⌘⌥E for replace.
 - **URLs.** ⌘-click opens `http`/`https`/`mailto` — including inside full-screen TUIs that have grabbed the mouse (Claude Code, vim, htop), since ⌘ isn't representable in the xterm mouse protocol and can safely stay terminal-local. `ftp`, `file://` and every other scheme are rejected by the URL allowlist, so they never underline on hover and never open — terminal output shouldn't be one click away from executing a local path. OSC 8 hyperlinks supported.
 - **Escaping a TUI's mouse grab.** Hold ⌥ to take any mouse gesture back from an application that enabled mouse reporting: ⌥-drag selects text, ⌥-scroll reaches Blackbird's own scrollback, ⌥-right-click opens the context menu.
-- **Clipboard.** ⌘C/⌘V with paste and copy scrubbing (strips C0 controls and Unicode bidi overrides). OSC 52 clipboard writes (Neovim, tmux `set-clipboard on`, `pbcopy`-style helpers over ssh) are off by default and enabled in Settings → Security; writes are capped and scrubbed, and reads are never answered. OSC 10/11/12 colour queries are answered (rate-capped) so TUIs can detect light/dark; Settings → Security turns that off.
+- **Clipboard.** ⌘C/⌘V with paste and copy scrubbing (strips C0 controls and Unicode bidi overrides). OSC 52 clipboard writes (Neovim, tmux `set-clipboard on`, `pbcopy`-style helpers over ssh) are off by default and enabled in Settings → Behavior → Security; writes are capped and scrubbed, and reads are never answered. OSC 4/10/11/12 colour queries are answered (rate-capped) so TUIs can detect light/dark; Settings → Behavior → Security turns that off.
 - **Drag-and-drop.** File paths dropped onto the terminal are shell-quoted and forwarded to the foreground child. C0 / DEL / bidi-override bytes are stripped before send.
 - **Notifications.** Programs that emit OSC 9 (iTerm2 form), OSC 777 `;notify;` or kitty OSC 99 reach Notification Center when the tab isn't the one you're looking at, and the tab pill gets a dot until you return; a bell in a background tab bounces the Dock icon and dots the tab too, unless Settings → Behavior has Bell = Off and "Show notifications from programs" off. Claude Code doesn't auto-detect Blackbird as a notification target yet — run `claude config set preferredNotifChannel terminal_bell` once (or `iterm2` for OSC 9) and it will.
 - **Accessibility.** VoiceOver navigates the terminal by character, word, and line. `.textArea` contract pinned by tests.
 - **Color emoji.** Apple Color Emoji and any third-party COLRv1 / sbix / CBDT font rasterizes through a dedicated `bgra8` atlas alongside the mono coverage atlas.
-- **Themes.** Default, Gruvbox, Solarized, Catppuccin. Dark by default; Settings → Theme → Mode offers Light and Auto (follow system).
-- **Shell integration (automatic).** On by default: zsh and fish get OSC 133 prompt marks and the ssh terminfo fix injected via environment (`ZDOTDIR` / `XDG_DATA_DIRS`) without touching your rc files; prompt-jumping with ⌘⇧↑/⌘⇧↓ just works. bash users source the bundled snippet manually. Settings → Terminal turns injection off for new sessions.
+- **Themes.** Default, Gruvbox, Solarized, Catppuccin. Dark by default; Settings → Appearance → Theme → Mode offers Light and Auto (follow system).
+- **Shell integration (automatic).** On by default: zsh and fish get OSC 133 prompt marks and the ssh terminfo fix injected via environment (`ZDOTDIR` / `XDG_DATA_DIRS`) without touching your rc files; prompt-jumping with ⌘⇧↑/⌘⇧↓ just works. bash users source the bundled snippet manually. Settings → Behavior turns injection off for new sessions.
 - **Fonts.** Hack Nerd Font Mono ships in the bundle. Any installed monospaced family is selectable.
 - **Diagnostics.** Settings → Diagnostics surfaces hang reports and macOS crash reports with Copy / Reveal / Email actions. No upload, no SDK, no backend.
 - **Auto-updates.** Sparkle 2.x, signed appcast.
@@ -40,6 +40,7 @@ Not interested in: cross-platform, splits, session restore, profiles, plugins, s
 | Shortcut          | Action                           |
 |-------------------|----------------------------------|
 | ⌘T / ⌘N / ⌘W      | New tab / new window / close tab |
+| ⌘⇧W               | Close window (all its tabs)      |
 | ⌘1 … ⌘9           | Select tab 1–9                   |
 | ⌘⇧[ / ⌘⇧]         | Previous / next tab              |
 | ⌃⇥ / ⌃⇧⇥          | Cycle next / previous tab        |
@@ -47,7 +48,10 @@ Not interested in: cross-platform, splits, session restore, profiles, plugins, s
 | ⌃⌘R               | Rename active tab                |
 | ⌘C / ⌘V / ⌘A      | Copy / paste / select all (incl. scrollback) |
 | ⌘K                | Clear viewport + scrollback      |
+| ⌘⇧S               | Export scrollback to a file      |
 | ⌘F / ⌘G / ⌘⇧G     | Find / next / previous           |
+| ⌘E                | Use selection for Find           |
+| ⌘⌥C / ⌘⌥R         | Find: toggle case sensitive / regular expression |
 | ⌘⌥E               | Replace (in Find bar)            |
 | ⌘+ / ⌘− / ⌘0      | Font bigger / smaller / reset    |
 | ⌘⇧↑ / ⌘⇧↓         | Jump to previous / next prompt   |
@@ -91,7 +95,7 @@ xcodebuild test \
   -destination 'platform=macOS,arch=arm64'
 ```
 
-The Debug scheme enables ASan and UBSan. A cargo-fuzz target for the parser lives in [`core/fuzz/`](core/fuzz/README.md).
+The Debug scheme enables ASan and UBSan. Four cargo-fuzz targets for the core's FFI surface (input, reply storm, resize, text range) live in [`core/fuzz/`](core/fuzz/README.md).
 
 ## Performance
 

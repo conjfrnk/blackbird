@@ -66,6 +66,7 @@ protocol contracts those apps depend on are pinned by automated tests:
 | Cursor shape (DECSCUSR)                  | `Tests/BlackbirdTests/CursorShapeTests.swift`                       |
 | OSC 7 SSH trust gate                     | `Tests/BlackbirdTests/CwdTests.swift`                               |
 | OSC 133 prompt marks                     | `Tests/BlackbirdTests/OSC133Tests.swift`                            |
+| Alternate scroll (DEC 1007, since v0.8.1): the wheel sends ↑/↓ on the alternate screen when the program has not enabled mouse reporting | `Tests/BlackbirdTests/AlternateScrollWheelBlindTests.swift`, `core/tests/alternate_scroll_mode_bits.rs` |
 | OSC 52 paste (defense-in-depth, opt-in)  | Covered in `core/` and `Tests/BlackbirdTests/HostileInputIntegrationTests.swift` |
 | URL detection (http/https/mailto open; `ftp://` matched by the detector but rejected by the allowlist, never clickable) | `Tests/BlackbirdTests/URLDetectorTests.swift`, `HyperlinkTests.swift` |
 | IME astral-plane glyphs                  | `Tests/BlackbirdTests/IMEAstralRectTests.swift`, `IMETests.swift`   |
@@ -76,8 +77,9 @@ update the corresponding pin test in the same commit. CI will fail the build
 if the contract drifts without a test update.
 
 † Kitty flags row caveats live in `KNOWN_ISSUES.md` § "Kitty flag 4 / 16
-— US-layout only": flag 4 falls back to legacy on non-US layouts (Carbon
-`UCKeyTranslate` plumbing deferred); flag 16 elides associated-text when
+— US-layout only": flag 4 reports the shifted alternate only for ASCII
+letters and US-layout symbols; other layouts get no alternate-key field
+(Carbon `UCKeyTranslate` plumbing deferred); flag 16 elides associated-text when
 it equals the base codepoint and does not synthesize for IME multi-scalar
 commits.
 
@@ -87,10 +89,6 @@ Scenarios that have never been exercised against Blackbird. Absence
 from the table above is not a ✅ — treat these as unknown until someone
 runs the manual checklist on them.
 
-- **Alternate scroll** (wheel inside `less` / `man` / any pager that
-  is on the alt screen with mouse reporting *off*). **Not supported
-  today:** the wheel does nothing there — Blackbird does not translate
-  wheel events into arrow keys (DECSET 1007). A fix is in progress.
 - **helix** and **kakoune** — never run; Kitty keyboard / true-color /
   mouse status unknown.
 - **zsh-autosuggestions** and **fzf-tab** — never exercised, in
@@ -103,9 +101,10 @@ runs the manual checklist on them.
 ## Ship status
 
 Compat doc shipped 2026-04-30 as part of v0.2 (spec
-`docs/superpowers/specs/2026-04-30-blackbird-v0.2-design.md`). Last
-reviewed 2026-09-09 against v0.8.0: the Claude Code row already
-reflects the issue #30 ⌘-click-through-mouse-grab fix; URL-detection
-contract row corrected (`ftp://` is detected but never clickable);
-"Not yet covered" list added. No other row state changes since the
-2026-05-18 review against v0.2.6.
+`docs/superpowers/specs/2026-04-30-blackbird-v0.2-design.md`,
+gitignored, local-only). Last reviewed 2026-12-19 against v1.0.0:
+alternate scroll moved from "Not yet covered" to a contract row
+(DEC 1007 shipped in v0.8.1); Kitty flag 4 footnote corrected (the
+alternate-key field is omitted on other layouts, not a legacy
+fallback). Previous reviews: 2026-09-09 against v0.8.0 and 2026-05-18
+against v0.2.6.
