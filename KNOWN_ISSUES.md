@@ -168,6 +168,14 @@ Two previous attempts to suppress the AppKit animation (`43f5356`, `dd4bd96`) we
 
 The flash is documented rather than fixed. If Apple ships a suppression API in a future macOS, revisit.
 
+## Combining marks are stored but not drawn
+
+A character followed by combining marks draws as the base character alone. `e` + U+0301 shows `e`, not `é`; Thai vowel and tone marks, Hebrew and Arabic points, the non-spacing signs of Indic scripts and Vietnamese written in decomposed form lose their marks on screen. Precomposed characters (`é` as U+00E9, which is what most programs and keyboards produce) are unaffected.
+
+The marks are kept on the base cell, so the cursor advances correctly, and copy, find and VoiceOver see the full text. The plain-text URL detector reads base characters only, so a URL containing a decomposed character is detected, and opens, without its marks (`…/café` written as `e` + U+0301 opens `…/cafe`); OSC 8 hyperlinks carry their own target and are unaffected.
+
+Why: the renderer looks glyphs up by a single scalar (`GlyphKey.scalarValue` in `GlyphAtlas.swift`) and never reads a cell's zero-width list. Drawing them needs the atlas keyed on the whole cluster and the cluster shaped as one run; the ZWJ emoji entry below has the same cause and the same fix.
+
 ## Color emoji — ZWJ sequences
 
 Not supported: ZWJ sequences like 👨‍👩‍👧 (family) still render as the base 👨 scalar because atlas keys are single `UnicodeScalar`. Proper grapheme-cluster keying is future work — a rare enough case that it stayed out of v1.
