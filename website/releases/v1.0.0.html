@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Blackbird 1.0.0 — release notes</title>
+    <meta name="theme-color" content="#282828" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/styles.css?v=16" />
+    <style>
+      main.notes { max-width: 720px; margin: 0 auto; padding: 48px 24px; text-align: left; }
+      main.notes h1 { margin-bottom: 4px; }
+      main.notes .tag { margin-top: 0; }
+      main.notes h2 { font-size: 1.05rem; margin: 28px 0 8px; color: #FABD2F; }
+      main.notes ul { padding-left: 1.2em; }
+      main.notes li { margin: 6px 0; line-height: 1.5; }
+      main.notes code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
+      main.notes a { color: #83A598; }
+      main.notes .back { display: inline-block; margin-top: 32px; color: #A89984; }
+    </style>
+  </head>
+  <body>
+    <main class="notes">
+      <h1>Blackbird 1.0.0</h1>
+      <p class="tag">Released 2026-12-19</p>
+      <p>The first stable release. It adds no features to 0.9.4: it recovers the parser speed 0.9.4 lost, fixes three bugs, and removes tests, comments and guards that were not earning their keep.</p>
+<h2>Fixed</h2>
+<ul>
+<li><strong>perf:</strong> Most of the parser throughput lost in 0.9.4 is back: coloured logs parse about 13% faster than 0.9.4, plain text about 8% and binary output about 30%.</li>
+<li><strong>prompts:</strong> A prompt mark inside a synchronized update keeps its row when the update&#x27;s end marker is split across two reads.</li>
+<li><strong>vt:</strong> <code>CSI b</code> (repeat) after a C1 control character no longer depends on where a read boundary fell.</li>
+<li><strong>release:</strong> <code>publish-update.sh</code> can no longer report the release DMG as missing when it is attached (a <code>grep -q</code> under <code>pipefail</code>).</li>
+</ul>
+<h2>Changed</h2>
+<ul>
+<li>Dependencies: Sparkle 2.10.0 → 2.10.1; unicode-width 0.2.3; rustix 1.1.6 (RUSTSEC-2026-0486) and serde_json 1.0.157 (three RUSTSEC advisories; build-time only).</li>
+<li>Docs: SECURITY.md, README, KNOWN_ISSUES and the compatibility matrix corrected against the code (29 statements).</li>
+<li>Internal, no behaviour change: 155 tests that could not fail for a product regression are gone, as are about 88% of the comments in the app and core sources and eight guards for states the code cannot reach.</li>
+</ul>
+<h2>Known issues</h2>
+<ul>
+<li>Combining marks are stored but not drawn: <code>e</code> followed by U+0301 shows as <code>e</code>, and Thai, Hebrew, Arabic and non-spacing Indic marks are missing on screen. Copy, find and VoiceOver keep them. See KNOWN_ISSUES.md.</li>
+</ul>
+      <a class="back" href="/">← blackbird-terminal.com</a>
+    </main>
+  </body>
+</html>
