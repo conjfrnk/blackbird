@@ -7,6 +7,10 @@ distributed under the [MIT license](https://opensource.org/license/MIT).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-19
+
+The first stable release. It adds no features to 0.9.4: it recovers the parser speed 0.9.4 lost, fixes three bugs, and removes tests, comments and guards that were not earning their keep.
+
 ### Fixed
 - **perf:** Most of the parser throughput lost in 0.9.4 is back: coloured logs parse about 13% faster than 0.9.4, plain text about 8% and binary output about 30%.
 - **prompts:** A prompt mark inside a synchronized update keeps its row when the update's end marker is split across two reads.
@@ -16,6 +20,10 @@ distributed under the [MIT license](https://opensource.org/license/MIT).
 ### Changed
 - Dependencies: Sparkle 2.10.0 → 2.10.1; unicode-width 0.2.3; rustix 1.1.6 (RUSTSEC-2026-0486) and serde_json 1.0.157 (three RUSTSEC advisories; build-time only).
 - Docs: SECURITY.md, README, KNOWN_ISSUES and the compatibility matrix corrected against the code (29 statements).
+- Internal, no behaviour change: 155 tests that could not fail for a product regression are gone, as are about 88% of the comments in the app and core sources and eight guards for states the code cannot reach.
+
+### Known issues
+- Combining marks are stored but not drawn: `e` followed by U+0301 shows as `e`, and Thai, Hebrew, Arabic and non-spacing Indic marks are missing on screen. Copy, find and VoiceOver keep them. See KNOWN_ISSUES.md.
 
 ## [0.9.4] - 2026-11-03
 
