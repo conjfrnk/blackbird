@@ -370,6 +370,13 @@ impl<T: Timeout> Processor<T> {
         self.parser.in_string()
     }
 
+    /// Blackbird addition (re-apply on bump): whether the parser is in Ground
+    /// with no partial UTF-8 sequence buffered. See `Parser::is_ground`.
+    #[inline]
+    pub fn is_ground(&self) -> bool {
+        self.parser.is_ground()
+    }
+
     /// Blackbird addition (re-apply on bump): abandon an in-flight
     /// OSC / DCS / SOS / PM / APC string and return the parser to Ground.
     /// The pending payload is DISCARDED, never dispatched (an OSC is not

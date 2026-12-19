@@ -30,11 +30,18 @@ pub(crate) unsafe fn process_input(bb: &mut BBTerm, slice: &[u8]) {
     while start < slice.len() {
         let synchronized = bb.processor.sync_timeout().sync_timeout().is_some()
             || !bb.osc_tap.held_prompt_marks.is_empty();
+        // Cuts may be skipped only when no string can be open inside the segment, because the
+        // ESC that ends a string dispatches its query and must start its own segment. That
+        // holds when both parsers are in Ground (⌘K resets only the tap) and the segment starts
+        // with text or a CSI; any other escape can lead into an OSC / DCS / SOS / PM / APC.
+        let mergeable = bb.osc_parser.is_ground()
+            && bb.processor.is_ground()
+            && (slice[start] != 0x1B || slice.get(start + 1) == Some(&b'['));
         // An ESC that finds a string open dispatches an unterminated OSC colour query: cut it
         // off alone so that reply is queued and drained before the sequence the ESC begins.
         let end = if slice[start] == 0x1B && bb.processor.in_string() {
             start + 1
-        } else if synchronized {
+        } else if synchronized || !mergeable {
             memchr::memchr(0x1B, &slice[start + 1..])
                 .map_or(slice.len(), |next_esc| start + 1 + next_esc)
         } else {
