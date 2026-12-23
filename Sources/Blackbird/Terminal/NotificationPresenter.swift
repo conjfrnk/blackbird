@@ -20,7 +20,7 @@ enum AttentionPolicy {
 
 /// `UNUserNotificationCenter` is only reachable from a real app bundle; an xctest host records into `posted` instead.
 /// Must be the centre's delegate: without `willPresent`, macOS files a foreground app's notification silently into the list.
-final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
+final class NotificationPresenter: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationPresenter()
 
     private static let logger = Logger(subsystem: "dev.conjfrnk.blackbird", category: "notifications")
@@ -36,7 +36,19 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
     private var queuedWhilePending: [(TerminalNotification, Int?)] = []
     private static let queueCap = 16
 
+    /// True when macOS will not show this app's notifications, whatever Blackbird's own setting says.
+    @Published private(set) var isBlockedByMacOS = false
+    /// macOS can refuse the request itself while still reporting "not determined".
+    private var requestRefused = false
+
     static let windowNumberKey = "bb.windowNumber"
+
+    /// The Notifications pane, opened at Blackbird's own entry.
+    static let systemSettingsURL: URL = {
+        let pane = "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
+        let id = Bundle.main.bundleIdentifier ?? "dev.conjfrnk.blackbird"
+        return URL(string: "\(pane)?id=\(id)")!
+    }()
 
     init(systemCenterAvailable: Bool? = nil) {
         if let forced = systemCenterAvailable {
@@ -73,6 +85,7 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
                 let status = settings.authorizationStatus
                 DispatchQueue.main.async {
                     guard let self else { return }
+                    self.notePermission(status)
                     switch status {
                     case .authorized, .provisional, .ephemeral:
                         self.settlePending(.granted)
@@ -105,6 +118,8 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
                     Self.logger.error("notification authorization failed: \(error.localizedDescription, privacy: .public)")
                 }
                 let dropped = self.queuedWhilePending.count
+                self.requestRefused = (error as? UNError)?.code == .notificationsNotAllowed
+                self.setBlocked(!granted && (error == nil || self.requestRefused))
                 if granted {
                     self.settlePending(.granted)
                 } else if error != nil {
@@ -118,6 +133,32 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
                 }
             }
         }
+    }
+
+    /// Re-reads the permission for display. Never prompts.
+    func refreshPermission() {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard isSystemCenterAvailable else { return }
+        UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
+            let status = settings.authorizationStatus
+            DispatchQueue.main.async { self?.notePermission(status) }
+        }
+    }
+
+    private func notePermission(_ status: UNAuthorizationStatus) {
+        switch status {
+        case .authorized, .provisional, .ephemeral:
+            requestRefused = false
+            setBlocked(false)
+        case .notDetermined:
+            setBlocked(requestRefused)
+        default:
+            setBlocked(true)
+        }
+    }
+
+    private func setBlocked(_ blocked: Bool) {
+        if isBlockedByMacOS != blocked { isBlockedByMacOS = blocked }
     }
 
     private func settlePending(_ state: AuthState) {
@@ -179,6 +220,8 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
         posted = []
         queuedWhilePending = []
         authState = .unknown
+        isBlockedByMacOS = false
+        requestRefused = false
     }
     #endif
 }

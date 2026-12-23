@@ -46,6 +46,7 @@ enum MonospaceFontFamilies {
 
 public struct SettingsView: View {
     @ObservedObject private var prefs = Preferences.shared
+    @ObservedObject private var notifications = NotificationPresenter.shared
 
     private enum Pane: String, CaseIterable, Identifiable {
         case appearance = "Appearance"
@@ -247,6 +248,9 @@ public struct SettingsView: View {
 
             Section {
                 Toggle("Show notifications from programs", isOn: $prefs.programNotifications)
+                if prefs.programNotifications, notifications.isBlockedByMacOS {
+                    notificationsBlockedRow
+                }
             } header: {
                 Text("Notifications")
             } footer: {
@@ -273,6 +277,24 @@ public struct SettingsView: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+        .onAppear { notifications.refreshPermission() }
+        // The Settings window is cached, so a re-show never re-fires `.onAppear`; the second covers
+        // coming back from System Settings.
+        .onReceive(NotificationCenter.default.publisher(for: SettingsWindowController.didShow)) { _ in
+            notifications.refreshPermission()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            notifications.refreshPermission()
+        }
+    }
+
+    private var notificationsBlockedRow: some View {
+        LabeledContent {
+            Button("Open System Settings…") { NSWorkspace.shared.open(NotificationPresenter.systemSettingsURL) }
+        } label: {
+            Label("macOS is blocking notifications from Blackbird.", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.secondary)
+        }
     }
 
     /// A grouped Form styles a second `Text` in the label as the row's caption.
