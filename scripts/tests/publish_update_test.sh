@@ -132,6 +132,7 @@ case "\${1:-}\${2:-}" in
         if [[ "\${4:-}" == "--json" ]]; then
             # asset listing with the expected DMG name
             printf '%s\n' "Blackbird-\${TAG_VERSION:-MISSING}.dmg"
+            [[ -n "\${NO_SYMBOLS:-}" ]] || printf '%s\n' "Blackbird-\${TAG_VERSION:-MISSING}-dSYMs.zip"
         fi
         exit 0
         ;;
@@ -1350,6 +1351,38 @@ STUB
     rm -f "$log"
 }
 
+# ---------------------------------------------------------------------------
+# CASE 16 — a release without its debug symbols must not reach users: its crash
+# reports could never be decoded (v1.0.0 shipped that way).
+# ---------------------------------------------------------------------------
+
+case_missing_symbols_blocks_publish() {
+    local tmp; tmp="$(mk_tmp bb-pub-16)"
+    trap "rm -rf '$tmp'" RETURN
+    mk_publish_fixture "$tmp" "ok"
+
+    local before_sha log rc
+    before_sha="$(shasum -a 256 "$tmp/website/appcast.xml" | awk '{print $1}')"
+    log="$(mktemp)"
+    rc="$(NO_SYMBOLS=1 run_publish_update "$tmp" 0.2.0 "$log")"
+
+    assert_ne "$rc" "0" "missing symbols: publish-update.sh refuses"
+    if grep -qF "Blackbird-0.2.0-dSYMs.zip" "$log"; then
+        pass "missing symbols: the message names the missing file"
+    else
+        fail "missing symbols: the message does not name Blackbird-0.2.0-dSYMs.zip"
+        tail -10 "$log" | sed 's/^/      | /' >&2
+    fi
+    assert_eq "$(shasum -a 256 "$tmp/website/appcast.xml" | awk '{print $1}')" "$before_sha" \
+        "missing symbols: the live feed is untouched"
+    if [[ -e "$tmp/dist/Blackbird-0.2.0.dmg" ]]; then
+        fail "missing symbols: refused only after downloading the DMG"
+    else
+        pass "missing symbols: refused before downloading the DMG"
+    fi
+    rm -f "$log"
+}
+
 case_atomic_appcast
 case_arg_validation
 case_push_then_deploy
@@ -1365,5 +1398,6 @@ case_release_notes_page_written
 case_homebrew_cask_bumped
 case_changelog_section_missing_aborts
 case_make_appcast_gets_release_notes_url
+case_missing_symbols_blocks_publish
 
 test_end

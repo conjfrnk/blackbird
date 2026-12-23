@@ -547,6 +547,7 @@ case "${1:-}${2:-}" in
     "release""view")
         if [[ "${4:-}" == "--json" ]]; then
             printf '%s\n' "Blackbird-${TAG_VERSION:-MISSING}.dmg"
+            printf '%s\n' "Blackbird-${TAG_VERSION:-MISSING}-dSYMs.zip"
         fi
         exit 0
         ;;

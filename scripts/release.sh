@@ -148,6 +148,9 @@ if [[ -z "$VERSION" ]]; then
     echo "!! release.sh: empty CFBundleShortVersionString in $APP_DST/Contents/Info.plist" >&2
     exit 1
 fi
+echo "==> Packaging debug symbols"
+bash "$SCRIPT_DIR/package-dsyms.sh" "$ARCHIVE_PATH" "$APP_DST" "$DIST_DIR/Blackbird-${VERSION}-dSYMs.zip"
+
 DMG_NAME="Blackbird-${VERSION}.dmg"
 DMG_PATH="$DIST_DIR/$DMG_NAME"
 
