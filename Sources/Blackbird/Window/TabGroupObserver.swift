@@ -56,14 +56,47 @@ final class TabGroupObserver {
     }
 
     func hideNativeTabStrip() {
-        guard let window = controller.window else { return }
-        if let themeFrame = window.contentView?.superview {
-            let excluding = [controller.titlebarTabBar?.view].compactMap { $0 }
-            let matches = NativeTabStripHider.hide(in: themeFrame, excluding: excluding)
-            let inGroup = (window.tabGroup?.windows.count ?? 1) > 1
-            if inGroup, matches == 0 {
-                Self.tabsLogger.warning("hideNativeTabStrip: 0 'TabBar' views found in a multi-tab window — AppKit may have renamed its private class; pill + native strip may both be visible.")
-            }
+        if !hideNativeStripReportingFound() { scheduleMissingStripCheck() }
+    }
+
+    /// False when this window should have a native strip to hide and none was found.
+    private func hideNativeStripReportingFound() -> Bool {
+        guard let window = controller.window, let themeFrame = window.contentView?.superview else { return true }
+        let excluding = [controller.titlebarTabBar?.view].compactMap { $0 }
+        let matches = NativeTabStripHider.hide(in: themeFrame, excluding: excluding)
+        // In full screen AppKit moves the titlebar, strip included, to a window of its own.
+        guard let group = window.tabGroup, !window.styleMask.contains(.fullScreen) else { return true }
+        return !Self.nativeStripIsMissing(
+            matches: matches,
+            tabCount: group.windows.count,
+            isSelectedTab: group.selectedWindow === window
+        )
+    }
+
+    // MARK: - Missing native strip canary
+
+    /// AppKit keeps its tab bar only in the selected tab's window, so any other tab has none to find.
+    static func nativeStripIsMissing(matches: Int, tabCount: Int, isSelectedTab: Bool) -> Bool {
+        matches == 0 && tabCount > 1 && isSelectedTab
+    }
+
+    private var missingStripCheckScheduled = false
+    #if DEBUG
+    static var missingStripWarningsForTesting = 0
+    #endif
+
+    /// Looks again after AppKit has settled: during a tab switch the bar is briefly in neither window.
+    private func scheduleMissingStripCheck() {
+        guard !missingStripCheckScheduled else { return }
+        missingStripCheckScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self else { return }
+            self.missingStripCheckScheduled = false
+            guard !self.controller.isClosing, !self.hideNativeStripReportingFound() else { return }
+            #if DEBUG
+            Self.missingStripWarningsForTesting += 1
+            #endif
+            Self.tabsLogger.warning("hideNativeTabStrip: 0 'TabBar' views found in the selected tab of a multi-tab window — AppKit may have renamed its private class; pill + native strip may both be visible.")
         }
     }
 
