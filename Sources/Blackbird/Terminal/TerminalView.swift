@@ -859,7 +859,37 @@ public final class TerminalView: MTKView, MTKViewDelegate {
         }
     }
 
-    private var isWindowOccluded = false
+    private var isWindowOccluded = false {
+        didSet {
+            guard isWindowOccluded != oldValue else { return }
+            spareDrawableTrim?.cancel()
+            spareDrawableTrim = isWindowOccluded ? scheduleSpareDrawableTrim() : nil
+        }
+    }
+
+    // MARK: - Hidden-tab memory
+
+    /// Long enough that flipping between tabs never pays for a new drawable pool.
+    var spareDrawableTrimDelay: TimeInterval = 2
+    private var spareDrawableTrim: DispatchWorkItem?
+    #if DEBUG
+    private(set) var spareDrawableTrimsForTesting = 0
+    #endif
+
+    /// A paused view needs none of its spare drawables: about 45 MB per hidden tab at full screen.
+    private func scheduleSpareDrawableTrim() -> DispatchWorkItem {
+        let trim = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            (self.layer as? CAMetalLayer)?.releaseSpareDrawables()
+            // The next show must draw even if nothing changed, in case the layer dropped its last frame.
+            self.renderer.invalidate()
+            #if DEBUG
+            self.spareDrawableTrimsForTesting += 1
+            #endif
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + spareDrawableTrimDelay, execute: trim)
+        return trim
+    }
 
     /// On becoming visible, draw one frame now: a background tab's layer still holds a drawable of
     /// the OLD size, which the first display-link tick would show stretched to the new bounds.
