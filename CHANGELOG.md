@@ -7,7 +7,7 @@ distributed under the [MIT license](https://opensource.org/license/MIT).
 
 ## [Unreleased]
 
-## [1.0.1] - 2026-12-22
+## [1.0.1] - 2026-12-23
 
 Fixes five problems found by watching 1.0.0 in daily use, and tidies Settings.
 
