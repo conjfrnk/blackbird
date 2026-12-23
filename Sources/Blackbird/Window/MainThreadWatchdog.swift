@@ -16,7 +16,7 @@ enum MainThreadWatchdog {
     /// `Thread.sleep(forTimeInterval: 0)` returns immediately on Darwin; the floor prevents a busy-wait.
     static let minPingInterval: Double = 0.01
 
-    /// Written by the main-runloop timer, read by the watchdog thread.
+    /// When main last ran one of the watchdog's blocks.
     private static let lastMainHeartbeat = OSAllocatedUnfairLock<Double>(initialState: 0)
 
     static var installedPingInterval: Double? {
@@ -84,43 +84,59 @@ enum MainThreadWatchdog {
         stopCurrent = stopRequested
         #endif
 
-        let timer = Timer(timeInterval: safePing, repeats: true) { (fired: Timer) -> Void in
-            // `invalidate` must be sent from the thread the timer was scheduled on.
-            if stopRequested.withLock({ $0 }) {
-                fired.invalidate()
-                return
-            }
-            lastMainHeartbeat.withLock { $0 = CACurrentMediaTime() }
-        }
-        // `.common` so modal and tracking runloop modes (NSMenu popup, live resize) do not read as hangs.
-        RunLoop.main.add(timer, forMode: .common)
-
         let t = Thread {
+            var detector = HangDetector(threshold: safeThreshold, pingInterval: safePing, now: CACurrentMediaTime())
             while true {
                 Thread.sleep(forTimeInterval: safePing)
-                // Before the age check: a disarmed watchdog's heartbeat stops, which must not read as a hang.
                 if stopRequested.withLock({ $0 }) { return }
-                let now = CACurrentMediaTime()
-                let age = now - lastMainHeartbeat.withLock { $0 }
-                if age >= safeThreshold {
-                    // The stop check and the directory resolution are one critical section:
-                    // `_disarmForTesting` raises the flag under the same lock.
-                    let directory: String? = stopRequested.withLock { (stopped: inout Bool) -> String? in
-                        stopped ? nil : HangReportStore.logDirectory()
-                    }
-                    guard let directory else { return }
-                    HangReportStore.captureHangReport(age: age, directory: directory)
-                    // Wait for main to recover before capturing again.
-                    while !stopRequested.withLock({ $0 }),
-                          CACurrentMediaTime() - lastMainHeartbeat.withLock({ $0 }) >= safeThreshold {
-                        Thread.sleep(forTimeInterval: safePing)
-                    }
+                let age = detector.stallAge(now: CACurrentMediaTime(), lastHeartbeat: lastMainHeartbeat.withLock { $0 })
+                askMainForHeartbeat()
+                guard let age else { continue }
+                // The stop check and the directory resolution are one critical section:
+                // `_disarmForTesting` raises the flag under the same lock.
+                let directory: String? = stopRequested.withLock { (stopped: inout Bool) -> String? in
+                    stopped ? nil : HangReportStore.logDirectory()
+                }
+                guard let directory else { return }
+                capture(age: age, directory: directory)
+                // Wait for main to recover before capturing again.
+                while !stopRequested.withLock({ $0 }),
+                      CACurrentMediaTime() - lastMainHeartbeat.withLock({ $0 }) >= safeThreshold {
+                    askMainForHeartbeat()
+                    Thread.sleep(forTimeInterval: safePing)
                 }
             }
         }
         t.name = "blackbird.main-thread-watchdog"
-        t.qualityOfService = .utility
+        // Its own punctuality is HangDetector's control. At `.utility` macOS wakes it up to 0.2 s late on
+        // a busy machine, which reads as a stalled process and hides real hangs.
+        t.qualityOfService = .userInitiated
         t.start()
     }
 
+    /// A posted block, not a timer on main: macOS holds back an idle app's timers, but this wakes main at
+    /// once unless it is blocked. Common modes, so menus and live resize do not read as hangs.
+    /// Posted on every wake even if the last is unanswered: a nested run loop never runs blocks that the
+    /// outer one had already taken.
+    private static func askMainForHeartbeat() {
+        CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) {
+            lastMainHeartbeat.withLock { $0 = CACurrentMediaTime() }
+        }
+        CFRunLoopWakeUp(CFRunLoopGetMain())
+    }
+
+    #if DEBUG
+    /// Replaces the hang-report write; receives the age.
+    static let captureOverrideForTesting = OSAllocatedUnfairLock<(@Sendable (Double) -> Void)?>(initialState: nil)
+    #endif
+
+    private static func capture(age: Double, directory: String) {
+        #if DEBUG
+        if let override = captureOverrideForTesting.withLock({ $0 }) {
+            override(age)
+            return
+        }
+        #endif
+        HangReportStore.captureHangReport(age: age, directory: directory)
+    }
 }

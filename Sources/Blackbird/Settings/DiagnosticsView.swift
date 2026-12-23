@@ -56,9 +56,9 @@ struct DiagnosticsView: View {
                 Text("Hang detection")
             } footer: {
                 SettingsChrome.footer("""
-                    When on, a main-thread stall of one second or more writes a \
-                    sampled stack trace to ~/Library/Logs/Blackbird (newest 20 are \
-                    kept). Takes effect at the next launch.
+                    When on, a main-thread stall of more than about one second \
+                    writes a sampled stack trace to ~/Library/Logs/Blackbird (newest \
+                    20 are kept). Takes effect at the next launch.
                     """)
             }
 
