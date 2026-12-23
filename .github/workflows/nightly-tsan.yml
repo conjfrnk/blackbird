@@ -46,6 +46,7 @@
 #   - TerminalSessionAdversarial : concurrent feed/snapshot    (6 tests)
 #   - SnapshotCoalescingTests    : burst write coalescing      (4 tests)
 #   - MainThreadWatchdogTests    : main-thread budget bounds   (8 tests)
+#   - MainThreadWatchdogHeartbeat: cross-thread heartbeat      (7 tests)
 #   - PTYTests                   : concurrent write paths      (12 tests)
 #   - BBTermLifetimeTests        : wrapper lifetime under churn(12 tests)
 #   - MainWindowControllerLT     : window lifetime             (7 tests)
@@ -259,6 +260,7 @@ jobs:
             -only-testing:BlackbirdTests/TerminalSessionAdversarialTests \
             -only-testing:BlackbirdTests/SnapshotCoalescingTests \
             -only-testing:BlackbirdTests/MainThreadWatchdogTests \
+            -only-testing:BlackbirdTests/MainThreadWatchdogHeartbeatBlindTests \
             -only-testing:BlackbirdTests/PTYTests \
             -only-testing:BlackbirdTests/BBTermLifetimeTests \
             -only-testing:BlackbirdTests/MainWindowControllerLifetimeTests \
@@ -326,8 +328,7 @@ jobs:
         # `Test Case '...passed' line.
         #
         # We do NOT additionally fail on `skipped` lines per-class,
-        # because several classes have legitimate per-test skips (TCC
-        # denial in MainThreadWatchdogTests::test_briefHang_*, the
+        # because several classes have legitimate per-test skips (the
         # >256 MB allocation budget skip in BBTermLifetimeTests::
         # test_resize_clampsToDocumentedRange, and the headless-
         # xctest skips in MainWindowControllerLifetimeTests). Those
@@ -367,6 +368,7 @@ jobs:
             TerminalSessionAdversarialTests
             SnapshotCoalescingTests
             MainThreadWatchdogTests
+            MainThreadWatchdogHeartbeatBlindTests
             PTYTests
             BBTermLifetimeTests
             MainWindowControllerLifetimeTests
@@ -383,7 +385,7 @@ jobs:
             echo "::error::This usually means the TEST_RUNNER_BB_RUN_FLAKY_PTY_TESTS / TEST_RUNNER_BB_RUN_STRESS_TESTS env vars did not propagate to the xctest host, the class was renamed without updating the only-testing filter, or the xctest bundle didn't load this class. Investigate before merging anything that touches CI."
             exit 1
           fi
-          echo "::notice::TSAN sentinel OK — all 8 classes emitted at least one passed line. Per-test legitimate skips are tolerated."
+          echo "::notice::TSAN sentinel OK — all 9 classes emitted at least one passed line. Per-test legitimate skips are tolerated."
 
       - name: Upload TSAN log on failure
         if: failure()

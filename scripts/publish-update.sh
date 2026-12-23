@@ -74,6 +74,15 @@ if ! grep -Fxq "$EXPECTED_DMG" <<<"$RELEASE_ASSETS"; then
     exit 1
 fi
 
+# Without them no crash or hang report from this build can ever be decoded, and
+# release.yml deletes them with its runner.
+EXPECTED_SYMBOLS="Blackbird-${VERSION}-dSYMs.zip"
+if ! grep -Fxq "$EXPECTED_SYMBOLS" <<<"$RELEASE_ASSETS"; then
+    echo "!! Release $TAG has no $EXPECTED_SYMBOLS attached." >&2
+    echo "   CI may still be uploading; retry in a minute, or check the release.yml run." >&2
+    exit 1
+fi
+
 DMG_URL="https://github.com/conjfrnk/blackbird/releases/download/${TAG}/Blackbird-${VERSION}.dmg"
 DMG_PATH="dist/Blackbird-${VERSION}.dmg"
 mkdir -p dist

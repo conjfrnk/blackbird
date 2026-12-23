@@ -1,0 +1,36 @@
+name: Nightly rerun
+
+# Reruns a nightly when GitHub never assigned a runner to one of its jobs. A
+# nightly that is red for that reason hides the next real failure. Runs that
+# really failed are left alone; see scripts/rerun-unacquired-jobs.sh.
+
+on:
+  workflow_run:
+    workflows:
+      - Nightly TSAN
+      - Nightly miri
+      - Nightly - soak / leak gates
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  rerun:
+    name: Rerun jobs that never got a runner
+    if: github.event.workflow_run.event == 'schedule' && github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write      # `gh run rerun`
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Rerun if every failure is a missing runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: scripts/rerun-unacquired-jobs.sh "$RUN_ID"

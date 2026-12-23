@@ -46,6 +46,7 @@ enum MonospaceFontFamilies {
 
 public struct SettingsView: View {
     @ObservedObject private var prefs = Preferences.shared
+    @ObservedObject private var notifications = NotificationPresenter.shared
 
     private enum Pane: String, CaseIterable, Identifiable {
         case appearance = "Appearance"
@@ -193,6 +194,21 @@ public struct SettingsView: View {
                         Text(o.rawValue).tag(o.rawValue)
                     }
                 }
+                Picker("Scrollback lines", selection: $prefs.scrollbackLines) {
+                    Text("10,000").tag(10_000.0)
+                    Text("50,000").tag(50_000.0)
+                    Text("100,000").tag(100_000.0)
+                    Text("200,000").tag(200_000.0)
+                }
+                Toggle("Copy selected text automatically", isOn: $prefs.copyOnSelect)
+                Toggle("Confirm closing a tab or quitting while processes are running", isOn: $prefs.confirmClose)
+            } header: {
+                Text("Terminal")
+            } footer: {
+                SettingsChrome.footer("Scrollback size applies to new tabs.")
+            }
+
+            Section {
                 Picker("Move window with", selection: $prefs.windowDragModifierRaw) {
                     ForEach(Preferences.WindowGestureModifier.allCases) { m in
                         Text(m.rawValue).tag(m.rawValue)
@@ -203,17 +219,13 @@ public struct SettingsView: View {
                         Text(m.rawValue).tag(m.rawValue)
                     }
                 }
-                Toggle("Confirm closing a tab or quitting while processes are running", isOn: $prefs.confirmClose)
-                Toggle("Show notifications from programs", isOn: $prefs.programNotifications)
-                Toggle("Automatic shell integration", isOn: $prefs.automaticShellIntegration)
-                Toggle("Set locale environment variables (LANG)", isOn: $prefs.setLocaleEnvironment)
-                Toggle("Copy selected text automatically", isOn: $prefs.copyOnSelect)
-                Picker("Scrollback lines", selection: $prefs.scrollbackLines) {
-                    Text("10,000").tag(10_000.0)
-                    Text("50,000").tag(50_000.0)
-                    Text("100,000").tag(100_000.0)
-                    Text("200,000").tag(200_000.0)
-                }
+            } header: {
+                Text("Window")
+            } footer: {
+                SettingsChrome.footer("Hold the key and drag anywhere to move, or right-drag to resize. Dragging a tab without it reorders tabs.")
+            }
+
+            Section {
                 TextField("Shell", text: $prefs.shellPath, prompt: Text("Login shell (or an absolute path)"))
                     .textFieldStyle(.roundedBorder)
                     .autocorrectionDisabled()
@@ -222,24 +234,75 @@ public struct SettingsView: View {
                         .font(.footnote)
                         .foregroundStyle(.red)
                 }
+                Self.toggle(
+                    "Automatic shell integration",
+                    caption: "Adds prompt marks and fixes ssh for zsh and fish. Your rc files are not changed.",
+                    isOn: $prefs.automaticShellIntegration
+                )
+                Toggle("Set locale environment variables (LANG)", isOn: $prefs.setLocaleEnvironment)
             } header: {
-                Text("Terminal")
+                Text("Shell")
             } footer: {
-                SettingsChrome.footer("Hold the chosen modifier and drag the terminal — or a tab — to move the window; right-drag to resize. A plain tab drag reorders the tabs. Shell integration adds prompt marks and the ssh terminfo fix for zsh and fish without touching your rc files. Shell: leave empty to run your account's login shell, or give the absolute path of another program. Scrollback applies to new sessions (the core caps at 200,000). Notifications: programs that emit OSC 9, OSC 777 or kitty OSC 99 reach Notification Center and dot the tab. A bell while you're in another tab or app bounces the Dock icon and dots the tab, unless Bell is Off and program notifications are off. Changes apply to new sessions.")
+                SettingsChrome.footer("Applies to new tabs.")
             }
 
             Section {
-                Toggle("Reply to color queries (OSC 10/11/12)", isOn: $prefs.colorQueryEnabled)
-                Toggle("Allow programs to write the clipboard (OSC 52)", isOn: $prefs.osc52Enabled)
-                Toggle("Confirm multi-line pastes at a shell prompt", isOn: $prefs.confirmMultiLinePaste)
+                Toggle("Show notifications from programs", isOn: $prefs.programNotifications)
+                if prefs.programNotifications, notifications.isBlockedByMacOS {
+                    notificationsBlockedRow
+                }
             } header: {
-                Text("Security")
+                Text("Notifications")
             } footer: {
-                SettingsChrome.footer("OSC 10/11/12 lets TUIs like Codex, Neovim, and tmux query your current foreground, background, and cursor colors for light/dark theme detection. On by default (replies are rate-capped); turn off as a hardening measure if you don't trust your shell's escape-handling — some TUIs will fall back to degraded colors. The paste confirmation asks before pasting text that contains a newline into a program that has not enabled bracketed paste (a bare shell prompt), so a clipboard from an untrusted page can't run commands on your behalf. OSC 52 lets Neovim, tmux (`set-clipboard on`) and `pbcopy`-style helpers over ssh copy into your clipboard; off by default because any program running in the terminal could then overwrite it. Reading the clipboard is never allowed.")
+                SettingsChrome.footer("While you are in another tab or app, a notification or a bell puts a dot on its tab. In another app, a bell also bounces the Dock icon. Bells do neither if Bell and this setting are both off.")
+            }
+
+            Section("Security") {
+                Self.toggle(
+                    "Reply to color queries (OSC 10/11/12)",
+                    caption: "Lets programs detect a light or dark theme.",
+                    isOn: $prefs.colorQueryEnabled
+                )
+                Self.toggle(
+                    "Allow programs to write the clipboard (OSC 52)",
+                    caption: "Lets Neovim, tmux and ssh sessions copy for you, but any program can then replace your clipboard. Reading it is never allowed.",
+                    isOn: $prefs.osc52Enabled
+                )
+                Self.toggle(
+                    "Confirm multi-line pastes at a shell prompt",
+                    caption: "For shells that run each pasted line at once, such as macOS's own bash. zsh and fish already wait for Return.",
+                    isOn: $prefs.confirmMultiLinePaste
+                )
             }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+        .onAppear { notifications.refreshPermission() }
+        // The Settings window is cached, so a re-show never re-fires `.onAppear`; the second covers
+        // coming back from System Settings.
+        .onReceive(NotificationCenter.default.publisher(for: SettingsWindowController.didShow)) { _ in
+            notifications.refreshPermission()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            notifications.refreshPermission()
+        }
+    }
+
+    private var notificationsBlockedRow: some View {
+        LabeledContent {
+            Button("Open System Settings…") { NSWorkspace.shared.open(NotificationPresenter.systemSettingsURL) }
+        } label: {
+            Label("macOS is blocking notifications from Blackbird.", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// A grouped Form styles a second `Text` in the label as the row's caption.
+    private static func toggle(_ title: String, caption: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            Text(title)
+            Text(caption)
+        }
     }
 
     // MARK: - Updates

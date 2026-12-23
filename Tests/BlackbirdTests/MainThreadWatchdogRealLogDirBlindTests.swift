@@ -57,7 +57,7 @@ import Foundation
 /// permanently cost a developer their real reports.
 ///
 /// Cost pre-flight: no MainWindowController, no PTY. Hard links are
-/// zero-copy. Wall time on fixed code ~ 1 s suite replay + 0.4 s stall +
+/// zero-copy. Wall time on fixed code ~ 6 s suite replay + 0.4 s stall +
 /// 4 s quiet window. On unfixed code at most one 2 s `sample(1)` child is
 /// spawned and it is terminated at the end. Peak memory: file names and a
 /// ~100 KB `ps` listing at a time.

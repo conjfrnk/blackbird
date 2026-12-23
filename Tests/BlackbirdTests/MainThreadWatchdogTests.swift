@@ -14,19 +14,17 @@ import Foundation
 /// `feedback_no_heavy_terminal_spam` — Claude runs INSIDE Blackbird, so
 /// piling up `sample(1)` children is doubly-bad):
 ///
-///   - `Thread.sleep` total per test capped at 200 ms.
-///   - At most ONE `sample(1)` spawn per test (capture-writes-file path),
-///     and that test gates on a short hang of <100 ms so it doesn't
-///     keep the runner pinned.
+///   - At most ONE `sample(1)` spawn per test, and only one test that
+///     hangs main for real (until its report lands, 30 s at most).
 ///   - No `MainWindowController` instances anywhere.
 ///   - Idempotent install means the test suite can run multiple times
 ///     without leaking heartbeat threads (the install latch deduplicates).
 final class MainThreadWatchdogTests: XCTestCase {
 
     /// Where the watchdog writes hang reports while this class runs.
-    /// `install` is a one-shot latch, so the 50 ms threshold
-    /// `test_briefHang_*` arms would stay armed for every later test in the
-    /// host and each >=50 ms main-thread stall would otherwise run sample(1)
+    /// `install` is a one-shot latch, so a short threshold armed here would
+    /// stay armed for every later test in the host and each longer
+    /// main-thread stall would otherwise run sample(1)
     /// into, and prune the oldest reports out of, the developer's real
     /// `~/Library/Logs/Blackbird`. Redirected before any install; the class
     /// `tearDown` disarms the watchdog and undoes the redirect.
@@ -257,73 +255,39 @@ final class MainThreadWatchdogTests: XCTestCase {
                           + "yield was 150 ms.")
     }
 
-    // MARK: - Brief induced hang triggers capture (smoke)
+    // MARK: - A real hang writes a report
 
-    /// Pre-flight: `Thread.sleep(0.08)` on main while threshold=0.05 s.
-    /// Memory: <2 MB (sample(1) child has its own RSS, but we only spawn
-    /// ONE). Time: <500 ms total (sleep 80 ms + sample 200-300 ms).
-    ///
-    /// Per memory `feedback_no_heavy_terminal_spam`: Claude is running
-    /// INSIDE Blackbird; spawning sample(1) once per test is acceptable
-    /// (it's quick, ~200-300 ms), but spawning multiple in a loop would
-    /// be hostile. We do exactly ONE.
-    ///
-    /// This is the only test in this file that intentionally crosses
-    /// the hang threshold. Skip on CI environments where the fs is
-    /// read-only or sample(1) is sandboxed away (notarized hardened
-    /// runtime can EPERM on /usr/bin/sample per F-S6-004).
-    func test_briefHang_producesCaptureFileOrSilentlyEPerms() throws {
-        // 50 ms threshold + 80 ms sleep on main. This is ABOVE threshold,
-        // so a properly-armed watchdog should observe it as a hang.
-        MainThreadWatchdog.install(hangThreshold: 0.05, pingInterval: 0.02)
-
-        let fm = FileManager.default
+    /// Cost: one sample(1) child (2 s window), about 4 s, no large memory. Main stays blocked until the
+    /// report lands, so a sample that is slow to attach still finds the hang; 30 s covers a slow CI runner.
+    func test_realHang_writesOneReportNamingTheBlockingFunction() throws {
+        // `install` is a latch: without this, another test's long threshold stays armed.
+        MainThreadWatchdog._disarmForTesting()
         let logDir = Self.scratchLogDirectory
-        // Ensure dir exists so we can compare before/after.
-        try? fm.createDirectory(at: logDir, withIntermediateDirectories: true)
-        let beforeFiles = Set((try? fm.contentsOfDirectory(atPath: logDir.path)) ?? [])
-
-        // Induce a brief hang. 80 ms is above threshold but below the
-        // 100 ms cap from the prompt — total test runtime stays <500 ms.
-        Thread.sleep(forTimeInterval: 0.08)
-
-        // Yield several runloop turns so the bg thread's capture (if
-        // armed) lands and `sample(1)` exits and writes the file.
-        for _ in 0..<10 {
-            let exp = expectation(description: "yield")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { exp.fulfill() }
-            wait(for: [exp], timeout: 1.0)
+        let reports = { () -> [String] in
+            ((try? FileManager.default.contentsOfDirectory(atPath: logDir.path)) ?? [])
+                .filter { $0.hasPrefix("hang-") && $0.hasSuffix(".txt") }
         }
+        let before = Set(reports())
+        MainThreadWatchdog.install(hangThreshold: 0.2, pingInterval: 0.05)
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
 
-        let afterFiles = Set((try? fm.contentsOfDirectory(atPath: logDir.path)) ?? [])
-        let newFiles = afterFiles.subtracting(beforeFiles)
+        blockMainForHangReport(atMost: 30) { !Set(reports()).subtracting(before).isEmpty }
+        MainThreadWatchdog._disarmForTesting()
 
-        // CONTRACT (loose, by design): EITHER a new file appears (the
-        // happy path; watchdog detected the hang and captured), OR none
-        // appears (TCC denied sample(1) under hardened runtime, or the
-        // bg thread's resolution is too coarse on this CI host).
-        //
-        // We can't strictly assert "must capture" because of F-S6-004's
-        // EPERM possibility, but we DO assert that if a new file appeared
-        // it has the right shape (non-empty, plausible name prefix).
-        if newFiles.isEmpty {
-            // Acceptable on hardened-runtime CI. Surface as an info-level
-            // "skip" so a regression that breaks the happy path on the
-            // dev box can still be diagnosed by re-running locally.
-            throw XCTSkip(
-                "brief hang produced no capture file — likely TCC/sandbox "
-                    + "blocking /usr/bin/sample. Re-run on dev box to verify."
-            )
-        }
-        for fname in newFiles {
-            let path = logDir.appendingPathComponent(fname).path
-            let attrs = (try? fm.attributesOfItem(atPath: path)) ?? [:]
-            let size = (attrs[.size] as? UInt64) ?? 0
-            XCTAssertGreaterThan(size, 0,
-                                 "captured file \(fname) is empty — "
-                                     + "sample(1) likely failed silently")
-            // Best-effort delete so the scratch dir doesn't accumulate.
-            try? fm.removeItem(atPath: path)
+        let new = Set(reports()).subtracting(before)
+        XCTAssertEqual(new.count, 1, "one hang must leave exactly one report, got \(new)")
+        let name = try XCTUnwrap(new.first)
+        let text = try String(contentsOf: logDir.appendingPathComponent(name), encoding: .utf8)
+        XCTAssertTrue(text.contains("blockMainForHangReport"),
+                      "the report must show what main was blocked in; it starts: \(text.prefix(400))")
+    }
+
+    /// Never turns the run loop: to the watchdog this is one unbroken hang.
+    @inline(never)
+    private func blockMainForHangReport(atMost limit: TimeInterval, until reportLanded: () -> Bool) {
+        let deadline = Date(timeIntervalSinceNow: limit)
+        while !reportLanded(), Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.05)
         }
     }
 
