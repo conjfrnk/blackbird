@@ -7,6 +7,21 @@ distributed under the [MIT license](https://opensource.org/license/MIT).
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-22
+
+Fixes five problems found by watching 1.0.0 in daily use, and tidies Settings.
+
+### Fixed
+- **memory:** A hidden tab gives back its spare drawing buffers after two seconds: about 45 MB per tab in a full-screen window on a 14-inch MacBook Pro, more on a larger display. The last frame is kept, so switching back does not flash.
+- **diagnostics:** Hang detection no longer reports a hang when macOS had paused the whole app or only delayed its timers, as it did with the display asleep. Those reports showed an idle main thread and pushed real ones out of the 20 that are kept.
+- **notifications:** Settings → Behavior says so when macOS is blocking Blackbird's notifications, with a button to the right System Settings page. They used to be dropped with nothing on screen.
+- **tabs:** The log warning that AppKit's hidden tab bar has gone missing no longer fires for every background tab on macOS 27, so it means something again.
+- **release:** Each GitHub release now carries the debug symbols for its build (`Blackbird-X.Y.Z-dSYMs.zip`), so crash and hang reports can be decoded. A release without matching symbols is not published. The symbols for 1.0.0 were not kept.
+
+### Changed
+- **settings:** Behavior is split into Terminal, Window, Shell, Notifications and Security, with a short caption where one helps in place of two long paragraphs.
+- Internal: a nightly run that failed only because GitHub had no Mac runner is retried automatically. A run with a real failure is never retried.
+
 ## [1.0.0] - 2026-12-19
 
 The first stable release. It adds no features to 0.9.4: it recovers the parser speed 0.9.4 lost, fixes three bugs, and removes tests, comments and guards that were not earning their keep.
