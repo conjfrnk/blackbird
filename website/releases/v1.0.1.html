@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Blackbird 1.0.1 — release notes</title>
+    <meta name="theme-color" content="#282828" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/styles.css?v=16" />
+    <style>
+      main.notes { max-width: 720px; margin: 0 auto; padding: 48px 24px; text-align: left; }
+      main.notes h1 { margin-bottom: 4px; }
+      main.notes .tag { margin-top: 0; }
+      main.notes h2 { font-size: 1.05rem; margin: 28px 0 8px; color: #FABD2F; }
+      main.notes ul { padding-left: 1.2em; }
+      main.notes li { margin: 6px 0; line-height: 1.5; }
+      main.notes code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
+      main.notes a { color: #83A598; }
+      main.notes .back { display: inline-block; margin-top: 32px; color: #A89984; }
+    </style>
+  </head>
+  <body>
+    <main class="notes">
+      <h1>Blackbird 1.0.1</h1>
+      <p class="tag">Released 2026-12-23</p>
+      <p>Fixes five problems found by watching 1.0.0 in daily use, and tidies Settings.</p>
+<h2>Fixed</h2>
+<ul>
+<li><strong>memory:</strong> A hidden tab gives back its spare drawing buffers after two seconds: about 45 MB per tab in a full-screen window on a 14-inch MacBook Pro, more on a larger display. The last frame is kept, so switching back does not flash.</li>
+<li><strong>diagnostics:</strong> Hang detection no longer reports a hang when macOS had paused the whole app or only delayed its timers, as it did with the display asleep. Those reports showed an idle main thread and pushed real ones out of the 20 that are kept.</li>
+<li><strong>notifications:</strong> Settings → Behavior says so when macOS is blocking Blackbird&#x27;s notifications, with a button to the right System Settings page. They used to be dropped with nothing on screen.</li>
+<li><strong>tabs:</strong> The log warning that AppKit&#x27;s hidden tab bar has gone missing no longer fires for every background tab on macOS 27, so it means something again.</li>
+<li><strong>release:</strong> Each GitHub release now carries the debug symbols for its build (<code>Blackbird-X.Y.Z-dSYMs.zip</code>), so crash and hang reports can be decoded. A release without matching symbols is not published. The symbols for 1.0.0 were not kept.</li>
+</ul>
+<h2>Changed</h2>
+<ul>
+<li><strong>settings:</strong> Behavior is split into Terminal, Window, Shell, Notifications and Security, with a short caption where one helps in place of two long paragraphs.</li>
+<li>Internal: a nightly run that failed only because GitHub had no Mac runner is retried automatically. A run with a real failure is never retried.</li>
+</ul>
+      <a class="back" href="/">← blackbird-terminal.com</a>
+    </main>
+  </body>
+</html>

@@ -1,6 +1,6 @@
 cask "blackbird" do
-  version "1.0.0"
-  sha256 "dd31eaba29b5df5a508e628ab6383b38e254a562c1a8009759ecd9a3d8dc9d1e"
+  version "1.0.1"
+  sha256 "9d97d7814cdbac71f1d7ad061cd69f715005e8df244e55d178edae393c435fa1"
 
   url "https://github.com/conjfrnk/blackbird/releases/download/v#{version}/Blackbird-#{version}.dmg"
   name "Blackbird"

@@ -10,15 +10,15 @@
     <description>Release feed for Blackbird.</description>
     <language>en</language>
     <item>
-      <title>Version 1.0.0</title>
-      <pubDate>Sat, 19 Dec 2026 21:43:41 +0000</pubDate>
-      <sparkle:version>56</sparkle:version>
-      <sparkle:shortVersionString>1.0.0</sparkle:shortVersionString>
+      <title>Version 1.0.1</title>
+      <pubDate>Thu, 24 Dec 2026 19:21:44 +0000</pubDate>
+      <sparkle:version>57</sparkle:version>
+      <sparkle:shortVersionString>1.0.1</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <sparkle:releaseNotesLink>https://blackbird-terminal.com/releases/v1.0.0.html</sparkle:releaseNotesLink>
-      <enclosure url="https://github.com/conjfrnk/blackbird/releases/download/v1.0.0/Blackbird-1.0.0.dmg"
+      <sparkle:releaseNotesLink>https://blackbird-terminal.com/releases/v1.0.1.html</sparkle:releaseNotesLink>
+      <enclosure url="https://github.com/conjfrnk/blackbird/releases/download/v1.0.1/Blackbird-1.0.1.dmg"
                  type="application/x-apple-diskimage"
-                 sparkle:edSignature="rCUzCMQG2YUp87nJb4kfkP5V4lM6w0mg//DU2L65bxbLzrIkMNNh0QltzJpjBrdNTesBECfozCyoQ+nwisT7Bw==" length="10635001" />
+                 sparkle:edSignature="qCPZ+Wi4XluzbHBjlZgWtSqJEvy8RN+KzVeR9KfHfQQNN8LMr0xW9SgJkO9q6/OSGTWkJN97TqGBmBKYPqd2Ag==" length="10653188" />
     </item>
   </channel>
 </rss>
